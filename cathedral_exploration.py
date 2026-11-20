@@ -9,16 +9,19 @@ relative paths, regular files, and a configurable byte ceiling.
 
 from __future__ import annotations
 
+import errno
+import json
+import os
+import stat
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Tuple
-import errno
-import json
-import os
-import stat
+
+from pantry_contract_observer import PantryContractObservation
+from pantry_exploration_projection import project_pantry_observation
 
 
 DEFAULT_MAX_FILE_BYTES = 256 * 1024
@@ -487,6 +490,7 @@ def inspect_chamber(
     *,
     root: Path | str,
     pantry_reader: Optional[Callable[[], Any]] = None,
+    pantry_observation: Optional[PantryContractObservation] = None,
     audio_reader: Optional[Callable[[], Any]] = None,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
     max_files: int = DEFAULT_MAX_FILES_PER_CHAMBER,
@@ -496,6 +500,15 @@ def inspect_chamber(
     Reader callbacks must themselves be read-only. Their return values are treated
     as opaque evidence and represented safely; callbacks are never auto-discovered.
     """
+    projected_claims: Tuple[str, ...] = ()
+    projected_limitations: Tuple[str, ...] = ()
+    if state.chamber_id == "pantry":
+        # Caller-supplied observation only; never invoke the observer here.
+        # Project before filesystem inspection or reader callbacks.
+        projected_claims, projected_limitations = project_pantry_observation(
+            pantry_observation
+        )
+
     spec = CHAMBERS[state.chamber_id]
     read_paths = spec.evidence_paths
     if state.chamber_id == "pantry" and pantry_reader is not None:
@@ -604,6 +617,10 @@ def inspect_chamber(
         limitations.append("Readable documents and manifests are not automatically schema-valid or approved.")
     if state.chamber_id == "sanctum":
         limitations.append("Governance documents describe policy; they do not prove runtime enforcement or human approval.")
+
+    # Keep supplied observer notes additive and separate from reader evidence.
+    claims.extend(projected_claims)
+    limitations.extend(projected_limitations)
 
     frozen_items = tuple(items)
     return EvidenceReport(
