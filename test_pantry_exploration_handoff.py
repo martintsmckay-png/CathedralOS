@@ -283,3 +283,103 @@ def test_loader_findings_reach_report_without_promoting_conformance():
         "status='unverified'" in claim and "conforms=False" in claim
         for claim in report.claims
     )
+
+
+def test_matching_state_and_verified_keep_reader_and_observer_evidence_separate():
+    observation = make_observation(
+        status="conforms",
+        conforms=True,
+        contract_verified=True,
+        loader_state="VALID_LIVE",
+        claims=("structural pantry check passed",),
+    )
+    snapshot = pantry_zork.PantrySnapshot(
+        state=pantry_zork.PantryLoadState.VALID_LIVE,
+        data={"Flour": {"amount": 2, "unit": "cups"}},
+        contract_verified=True,
+    )
+
+    report = inspect_pantry(
+        pantry_reader=lambda: snapshot,
+        pantry_observation=observation,
+    )
+
+    assert any(
+        "Injected pantry snapshot returned state='valid_json_valid_contract', contract_verified=True."
+        in claim
+        for claim in report.claims
+    )
+    assert any(
+        "Supplied contract observation (pantry v1.0, source='test-snapshot') reports status='conforms'"
+        in claim
+        for claim in report.claims
+    )
+    assert "Observer claim: structural pantry check passed" in report.claims
+    assert STRUCTURAL_ONLY_NOTE in report.limitations
+
+
+def test_conflicting_contract_verified_on_matching_state_stays_explicit():
+    observation = make_observation(
+        status="invalid",
+        conforms=False,
+        contract_verified=False,
+        loader_state="VALID_LIVE",
+        errors=("amount out of bounds",),
+    )
+    snapshot = pantry_zork.PantrySnapshot(
+        state=pantry_zork.PantryLoadState.VALID_LIVE,
+        data={"Flour": {"amount": 2, "unit": "cups"}},
+        contract_verified=True,
+    )
+
+    report = inspect_pantry(
+        pantry_reader=lambda: snapshot,
+        pantry_observation=observation,
+    )
+
+    assert any(
+        "Injected pantry snapshot returned" in claim
+        and "contract_verified=True" in claim
+        for claim in report.claims
+    )
+    assert any(
+        "contract_verified=False" in claim and "status='invalid'" in claim
+        for claim in report.claims
+    )
+    assert "Observer error: amount out of bounds" in report.limitations
+    assert any(
+        "does not establish conformance" in note
+        for note in report.limitations
+    )
+
+
+def test_reader_reason_and_supplied_observation_do_not_cross_contaminate():
+    observation = make_observation(
+        status="unverified",
+        conforms=False,
+        contract_verified=False,
+        loader_state="UNREADABLE",
+        loader_findings=("permission denied",),
+    )
+    snapshot = pantry_zork.PantrySnapshot(
+        state=pantry_zork.PantryLoadState.INVALID_CONTRACT,
+        data={},
+        contract_verified=False,
+        reason="snapshot reason only",
+    )
+
+    report = inspect_pantry(
+        pantry_reader=lambda: snapshot,
+        pantry_observation=observation,
+    )
+
+    assert "Loader finding: permission denied" in report.limitations
+    assert "Loader finding: snapshot reason only" not in report.limitations
+    assert not any(
+        claim.startswith("Observer claim:") and "snapshot reason only" in claim
+        for claim in report.claims
+    )
+    assert any(
+        item.path == "pantry.json" and item.status == "snapshot"
+        for item in report.items
+    )
