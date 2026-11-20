@@ -15,7 +15,7 @@ class _StubSnapshot:
     state: str
     source_path: str
     parsed_data: object = None
-    reason: str | None = None
+    reason: str = ""
     contract_verified: object = None
 
 
@@ -42,6 +42,32 @@ def test_missing_unreadable_malformed_map_to_unverified_not_invalid(loader_state
     assert obs.evidence_source == "/tmp/pantry_stub.json"
     assert isinstance(obs.errors, tuple) and len(obs.errors) == 1
     assert isinstance(obs.limitations, tuple) and len(obs.limitations) >= 1
+    assert obs.loader_findings == (reason,)
+
+
+def test_loader_findings_empty_reason_produces_empty_tuple():
+    snap = _StubSnapshot(
+        state="VALID_LIVE",
+        source_path="/tmp/pantry_empty_reason.json",
+        parsed_data={"oats": {"amount": 2, "unit": "cups"}},
+        reason="",
+    )
+
+    obs = observe_pantry_snapshot(snap)
+
+    assert obs.loader_findings == ()
+
+
+def test_loader_findings_reject_non_string_reason():
+    snap = _StubSnapshot(
+        state="VALID_LIVE",
+        source_path="/tmp/pantry_none_reason.json",
+        parsed_data={"oats": {"amount": 2, "unit": "cups"}},
+        reason=None,
+    )
+
+    with pytest.raises(TypeError, match="Snapshot reason must be a string"):
+        observe_pantry_snapshot(snap)
 
 
 def test_parsed_invalid_payload_maps_to_invalid():

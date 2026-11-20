@@ -36,6 +36,7 @@ class PantryContractObservation:
     errors: tuple[str, ...] = field(default_factory=tuple)
     claims: tuple[str, ...] = field(default_factory=tuple)
     limitations: tuple[str, ...] = field(default_factory=tuple)
+    loader_findings: tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         if not isinstance(self.conforms, bool):
@@ -92,6 +93,15 @@ def observe_pantry_snapshot(
     )
     state_name = _normalize_state_name(raw_state)
 
+    raw_reason = _extract_attr_or_key(
+        raw_snapshot, ("reason",), default=""
+    )
+    if not isinstance(raw_reason, str):
+        raise TypeError("Snapshot reason must be a string.")
+    loader_findings = (
+        (raw_reason,) if raw_reason.strip() else ()
+    )
+
     raw_source = _extract_attr_or_key(
         raw_snapshot, ("source_path", "path", "source"), default="<in-memory-snapshot>"
     )
@@ -120,6 +130,7 @@ def observe_pantry_snapshot(
             errors=unsupported_eval.errors,
             claims=unsupported_eval.claims,
             limitations=unsupported_eval.limitations,
+            loader_findings=loader_findings,
         )
 
     # Missing, unreadable, or malformed JSON has no parsed payload -> unverified.
@@ -141,6 +152,7 @@ def observe_pantry_snapshot(
             ),
             claims=(),
             limitations=DEFAULT_LIMITATIONS,
+            loader_findings=loader_findings,
         )
 
     payload = _extract_attr_or_key(
@@ -159,6 +171,7 @@ def observe_pantry_snapshot(
             errors=("No parsed payload present on snapshot for contract evaluation.",),
             claims=(),
             limitations=DEFAULT_LIMITATIONS,
+            loader_findings=loader_findings,
         )
 
     evaluation = active_registry.evaluate(
@@ -183,4 +196,5 @@ def observe_pantry_snapshot(
         errors=evaluation.errors,
         claims=evaluation.claims,
         limitations=evaluation.limitations,
+        loader_findings=loader_findings,
     )
